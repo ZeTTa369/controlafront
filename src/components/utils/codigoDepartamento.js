@@ -39,7 +39,7 @@ export function generarCodigoDepartamento({
 
   const pisoStr =
     piso !== null && piso !== undefined && String(piso).trim() !== ''
-      ? String(piso).trim()
+      ? String(piso).trim().toUpperCase().replace(/\s+/g, '')
       : '1';
 
   const deptoStr = String(numeroDepartamento || '0')

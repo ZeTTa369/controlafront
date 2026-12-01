@@ -225,7 +225,7 @@ export function NuevoDepartamento({
     const payload = {
       id_edificio: Number(formData.edificioId),
       codigo: codigoGenerado,
-      piso: Number(formData.piso) || 1,
+      piso: String(formData.piso || "").trim().toUpperCase() || "1",
       numero_departamento: String(formData.numero).trim(),
       bloque: formData.bloque ? formData.bloque : null,
       medidor_agua: formData.medidor_agua,
@@ -360,14 +360,14 @@ export function NuevoDepartamento({
                 className="absolute left-4 text-slate-400 group-focus-within:text-blue-600 transition-colors pointer-events-none"
               />
               <input
-                type="number"
+                type="text"
                 name="piso"
                 required
-                min="0"
-                placeholder="Ej. 1, 2..."
+                maxLength={20}
+                placeholder="Ej. 1, 2, PB, MZ..."
                 value={formData.piso}
                 onChange={handleChange}
-                className="w-full py-3.5 pl-11 pr-4 border-2 border-slate-200 rounded-xl text-slate-900 bg-slate-50 outline-none transition-all focus:border-blue-600 focus:bg-white font-bold"
+                className="w-full py-3.5 pl-11 pr-4 border-2 border-slate-200 rounded-xl text-slate-900 bg-slate-50 outline-none transition-all focus:border-blue-600 focus:bg-white font-bold uppercase"
               />
             </div>
           </div>
