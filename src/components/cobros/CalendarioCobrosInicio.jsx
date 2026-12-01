@@ -51,6 +51,18 @@ const getPrioridadConcepto = (nombre = '') => {
   return 5;
 };
 
+// Determina si un cobro ya tiene recibo enviado (por estado o por bandera en BD)
+const esReciboEnviadoCobro = (cobro) => {
+  const est = (cobro?.estado || '').toUpperCase();
+  return (
+    est === 'RECIBO_ENVIADO' ||
+    est === 'ENVIADO' ||
+    Boolean(cobro?.recibo_enviado) ||
+    Boolean(cobro?.comprobante_enviado) ||
+    Boolean(cobro?.fecha_envio_recibo)
+  );
+};
+
 export function CalendarioCobrosInicio({ onIrACobros }) {
   const hoy = useMemo(() => new Date(), []);
   const [mesActual, setMesActual] = useState(hoy.getMonth()); // 0 - 11
@@ -66,7 +78,7 @@ export function CalendarioCobrosInicio({ onIrACobros }) {
 
   // Filtros del calendario
   const [filtroEdificio, setFiltroEdificio] = useState('');
-  const [filtroEstado, setFiltroEstado] = useState('TODOS'); // 'TODOS' | 'PENDIENTE' | 'VENCIDO' | 'PAGADO'
+  const [filtroEstado, setFiltroEstado] = useState('TODOS'); // 'TODOS' | 'X_COBRAR' | 'EN_MORA' | 'PAGO_CONFIRMADO' | 'RECIBO_ENVIADO'
 
   // Modal de detalle ampliado del día
   const [diaSeleccionado, setDiaSeleccionado] = useState(null); // { fechaKey, dia, mes, anio, eventos }
@@ -250,11 +262,14 @@ export function CalendarioCobrosInicio({ onIrACobros }) {
         itemsDesglose = cobrosPeriodo
           .map((c) => {
             const nombreConc = conceptosMap[c.id_concepto] || c.descripcion || 'Concepto';
+            const rawEstado = (c.estado || 'PENDIENTE').toUpperCase();
+            const reciboEnviado = esReciboEnviadoCobro(c);
             return {
               id_cobro: c.id_cobro || c.id,
               nombre: nombreConc,
               monto: Number(c.monto || 0),
-              estado: (c.estado || 'PENDIENTE').toUpperCase(),
+              estado: reciboEnviado ? 'RECIBO_ENVIADO' : rawEstado,
+              reciboEnviado,
               prioridad: getPrioridadConcepto(nombreConc),
             };
           })
@@ -278,7 +293,8 @@ export function CalendarioCobrosInicio({ onIrACobros }) {
                 id_cobro: null,
                 nombre: nombreConc,
                 monto: Number(c.monto || 0),
-                estado: 'PROGRAMADO',
+                estado: 'X_COBRAR',
+                reciboEnviado: false,
                 prioridad: getPrioridadConcepto(nombreConc),
               };
             })
@@ -289,7 +305,8 @@ export function CalendarioCobrosInicio({ onIrACobros }) {
               id_cobro: null,
               nombre: 'Alquiler / Renta Mensual',
               monto: Number(contrato.monto_renta || 0),
-              estado: 'PROGRAMADO',
+              estado: 'X_COBRAR',
+              reciboEnviado: false,
               prioridad: 1,
             },
           ];
@@ -298,25 +315,30 @@ export function CalendarioCobrosInicio({ onIrACobros }) {
 
       const montoTotal = itemsDesglose.reduce((acc, it) => acc + it.monto, 0);
       const montoPagado = itemsDesglose
-        .filter((it) => it.estado === 'PAGADO')
+        .filter((it) => it.estado === 'PAGADO' || it.estado === 'RECIBO_ENVIADO')
         .reduce((acc, it) => acc + it.monto, 0);
       const montoPendiente = montoTotal - montoPagado;
 
-      // Determinar estado visual consolidado del contrato para ese día
-      let estadoVisual = 'PENDIENTE'; // 'PAGADO' | 'VENCIDO' | 'PENDIENTE' | 'PROGRAMADO'
-      const todosPagados =
-        itemsDesglose.length > 0 && itemsDesglose.every((it) => it.estado === 'PAGADO');
+      // Determinar estado visual consolidado según la nueva paleta:
+      // Azul: X_COBRAR | Rojo: EN_MORA | Amarillo: PAGO_CONFIRMADO | Verde: RECIBO_ENVIADO
+      let estadoVisual = 'X_COBRAR';
+      const todosPagadosORecibo =
+        itemsDesglose.length > 0 &&
+        itemsDesglose.every((it) => it.estado === 'PAGADO' || it.estado === 'RECIBO_ENVIADO');
+      const todosReciboEnviado =
+        itemsDesglose.length > 0 &&
+        itemsDesglose.every((it) => it.estado === 'RECIBO_ENVIADO');
       const algunoVencido = itemsDesglose.some((it) => it.estado === 'VENCIDO');
-      const esProgramado = itemsDesglose.every((it) => it.estado === 'PROGRAMADO');
+      const esSoloPlantilla = itemsDesglose.every((it) => it.id_cobro === null);
 
-      if (todosPagados) {
-        estadoVisual = 'PAGADO';
-      } else if (algunoVencido || (fechaEvento < hoySinHora && !esProgramado)) {
-        estadoVisual = 'VENCIDO';
-      } else if (esProgramado && fechaEvento > hoySinHora) {
-        estadoVisual = 'PROGRAMADO';
+      if (todosReciboEnviado) {
+        estadoVisual = 'RECIBO_ENVIADO'; // Verde
+      } else if (todosPagadosORecibo) {
+        estadoVisual = 'PAGO_CONFIRMADO'; // Amarillo
+      } else if (algunoVencido || (fechaEvento < hoySinHora && !esSoloPlantilla)) {
+        estadoVisual = 'EN_MORA'; // Rojo
       } else {
-        estadoVisual = 'PENDIENTE';
+        estadoVisual = 'X_COBRAR'; // Azul
       }
 
       if (filtroEstado !== 'TODOS' && estadoVisual !== filtroEstado) {
@@ -368,7 +390,7 @@ export function CalendarioCobrosInicio({ onIrACobros }) {
     let totalCobrado = 0;
     let totalPendiente = 0;
     let cantidadContratosMes = 0;
-    let cantidadVencidos = 0;
+    let cantidadEnMora = 0;
 
     Object.values(eventosPorDia).forEach((lista) => {
       lista.forEach((ev) => {
@@ -376,7 +398,7 @@ export function CalendarioCobrosInicio({ onIrACobros }) {
         totalProyectado += ev.montoTotal;
         totalCobrado += ev.montoPagado;
         totalPendiente += ev.montoPendiente;
-        if (ev.estadoVisual === 'VENCIDO') cantidadVencidos += 1;
+        if (ev.estadoVisual === 'EN_MORA') cantidadEnMora += 1;
       });
     });
 
@@ -385,21 +407,19 @@ export function CalendarioCobrosInicio({ onIrACobros }) {
       totalCobrado,
       totalPendiente,
       cantidadContratosMes,
-      cantidadVencidos,
+      cantidadEnMora,
     };
   }, [eventosPorDia]);
 
   // Construcción de celdas del calendario (Lunes a Domingo)
   const celdasCalendario = useMemo(() => {
     const primerDiaMes = new Date(anioActual, mesActual, 1);
-    // Convertir domingo (0) -> 6, lunes (1) -> 0 ...
     const offsetInicio = (primerDiaMes.getDay() + 6) % 7;
     const diasEnMes = new Date(anioActual, mesActual + 1, 0).getDate();
     const diasMesAnterior = new Date(anioActual, mesActual, 0).getDate();
 
     const celdas = [];
 
-    // Días previos de relleno
     for (let i = offsetInicio - 1; i >= 0; i--) {
       celdas.push({
         dia: diasMesAnterior - i,
@@ -408,7 +428,6 @@ export function CalendarioCobrosInicio({ onIrACobros }) {
       });
     }
 
-    // Días del mes actual
     const mes1a12 = mesActual + 1;
     for (let d = 1; d <= diasEnMes; d++) {
       const fechaKey = `${anioActual}-${String(mes1a12).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
@@ -426,7 +445,6 @@ export function CalendarioCobrosInicio({ onIrACobros }) {
       });
     }
 
-    // Relleno final para completar filas de 7 columnas
     const totalCeldas = celdas.length <= 35 ? 35 : 42;
     let diaSig = 1;
     while (celdas.length < totalCeldas) {
@@ -440,40 +458,43 @@ export function CalendarioCobrosInicio({ onIrACobros }) {
     return celdas;
   }, [anioActual, mesActual, eventosPorDia, hoy]);
 
+  // Azul: X Cobrar | Rojo: En Mora | Amarillo: Pago Confirmado | Verde: Recibo Enviado
   const getPillEstilos = (estadoVisual) => {
     switch (estadoVisual) {
-      case 'PAGADO':
+      case 'RECIBO_ENVIADO':
         return 'bg-emerald-100 text-emerald-800 border-emerald-300 hover:bg-emerald-200/80';
-      case 'VENCIDO':
+      case 'PAGO_CONFIRMADO':
+        return 'bg-amber-100 text-amber-800 border-amber-300 hover:bg-amber-200/80';
+      case 'EN_MORA':
         return 'bg-red-100 text-red-800 border-red-300 hover:bg-red-200/80';
-      case 'PENDIENTE':
-        return 'bg-blue-100 text-blue-800 border-blue-300 hover:bg-blue-200/80';
+      case 'X_COBRAR':
       default:
-        return 'bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100/80';
+        return 'bg-blue-100 text-blue-800 border-blue-300 hover:bg-blue-200/80';
     }
   };
 
   const getBadgeEstilos = (estadoVisual) => {
     switch (estadoVisual) {
-      case 'PAGADO':
+      case 'RECIBO_ENVIADO':
         return {
           clase: 'bg-emerald-50 text-emerald-700 border-emerald-200',
-          texto: 'Pagado',
+          texto: 'Recibo Enviado',
         };
-      case 'VENCIDO':
-        return {
-          clase: 'bg-red-50 text-red-700 border-red-200',
-          texto: 'Vencido / Atrasado',
-        };
-      case 'PENDIENTE':
-        return {
-          clase: 'bg-blue-50 text-blue-700 border-blue-200',
-          texto: 'Pendiente de Cobro',
-        };
-      default:
+      case 'PAGO_CONFIRMADO':
         return {
           clase: 'bg-amber-50 text-amber-700 border-amber-200',
-          texto: 'Programado',
+          texto: 'Pago Confirmado',
+        };
+      case 'EN_MORA':
+        return {
+          clase: 'bg-red-50 text-red-700 border-red-200',
+          texto: 'En Mora',
+        };
+      case 'X_COBRAR':
+      default:
+        return {
+          clase: 'bg-blue-50 text-blue-700 border-blue-200',
+          texto: 'X Cobrar',
         };
     }
   };
@@ -523,10 +544,10 @@ export function CalendarioCobrosInicio({ onIrACobros }) {
             className="py-2 px-3 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-700 outline-none focus:border-blue-600 cursor-pointer"
           >
             <option value="TODOS">Todos los Estados</option>
-            <option value="PENDIENTE">Pendientes (Azul)</option>
-            <option value="VENCIDO">Vencidos (Rojo)</option>
-            <option value="PAGADO">Pagados (Verde)</option>
-            <option value="PROGRAMADO">Programados (Ámbar)</option>
+            <option value="X_COBRAR">X Cobrar (Azul)</option>
+            <option value="EN_MORA">En Mora (Rojo)</option>
+            <option value="PAGO_CONFIRMADO">Pago Confirmado (Amarillo)</option>
+            <option value="RECIBO_ENVIADO">Recibo Enviado (Verde)</option>
           </select>
 
           {/* Navegador de Mes */}
@@ -583,24 +604,24 @@ export function CalendarioCobrosInicio({ onIrACobros }) {
           </div>
           <span className="text-slate-300">|</span>
           <div>
-            <span className="text-slate-400 font-semibold">Por Cobrar: </span>
+            <span className="text-slate-400 font-semibold">X Cobrar: </span>
             <strong className="text-blue-700 font-extrabold">{resumenMes.totalPendiente.toFixed(2)} BOB</strong>
           </div>
         </div>
 
-        {/* Leyenda */}
-        <div className="flex flex-wrap items-center gap-3 text-[11px] font-bold">
+        {/* Leyenda de colores */}
+        <div className="flex flex-wrap items-center gap-3.5 text-[11px] font-bold">
           <span className="inline-flex items-center gap-1.5 text-blue-700">
-            <span className="w-2.5 h-2.5 rounded-full bg-blue-500"></span> Pendiente
+            <span className="w-2.5 h-2.5 rounded-full bg-blue-500"></span> X Cobrar
           </span>
           <span className="inline-flex items-center gap-1.5 text-red-700">
-            <span className="w-2.5 h-2.5 rounded-full bg-red-500"></span> Vencido
-          </span>
-          <span className="inline-flex items-center gap-1.5 text-emerald-700">
-            <span className="w-2.5 h-2.5 rounded-full bg-emerald-500"></span> Pagado
+            <span className="w-2.5 h-2.5 rounded-full bg-red-500"></span> En Mora
           </span>
           <span className="inline-flex items-center gap-1.5 text-amber-700">
-            <span className="w-2.5 h-2.5 rounded-full bg-amber-400"></span> Programado
+            <span className="w-2.5 h-2.5 rounded-full bg-amber-400"></span> Pago Confirmado
+          </span>
+          <span className="inline-flex items-center gap-1.5 text-emerald-700">
+            <span className="w-2.5 h-2.5 rounded-full bg-emerald-500"></span> Recibo Enviado
           </span>
         </div>
       </div>
@@ -770,7 +791,7 @@ export function CalendarioCobrosInicio({ onIrACobros }) {
                           <span className="text-base font-black text-emerald-700">{pagadoDia.toFixed(2)} BOB</span>
                         </div>
                         <div>
-                          <span className="text-blue-600 font-bold uppercase block text-[10px]">Por Cobrar</span>
+                          <span className="text-blue-600 font-bold uppercase block text-[10px]">X Cobrar</span>
                           <span className="text-base font-black text-blue-700">{pendienteDia.toFixed(2)} BOB</span>
                         </div>
                       </div>
@@ -811,31 +832,46 @@ export function CalendarioCobrosInicio({ onIrACobros }) {
 
                           {/* Desglose de conceptos del mes */}
                           <div className="space-y-1.5 text-xs">
-                            {ev.itemsDesglose.map((item, idx) => (
-                              <div
-                                key={item.id_cobro || idx}
-                                className="flex items-center justify-between py-1 px-2 rounded-lg bg-slate-50/70"
-                              >
-                                <span className="font-semibold text-slate-700 flex items-center gap-1.5">
-                                  {item.estado === 'PAGADO' ? (
-                                    <CheckCircle2 size={13} className="text-emerald-600 shrink-0" />
-                                  ) : item.estado === 'VENCIDO' ? (
-                                    <AlertTriangle size={13} className="text-red-500 shrink-0" />
-                                  ) : (
-                                    <Clock size={13} className="text-blue-500 shrink-0" />
-                                  )}
-                                  {item.nombre}
-                                </span>
-                                <div className="flex items-center gap-2">
-                                  <span className="text-[10px] font-bold uppercase text-slate-400">
-                                    {item.estado}
+                            {ev.itemsDesglose.map((item, idx) => {
+                              const esRecibo = item.estado === 'RECIBO_ENVIADO';
+                              const esPagado = item.estado === 'PAGADO';
+                              const esMora = item.estado === 'VENCIDO';
+                              const etiquetaItem = esRecibo
+                                ? 'Recibo Enviado'
+                                : esPagado
+                                ? 'Pago Confirmado'
+                                : esMora
+                                ? 'En Mora'
+                                : 'X Cobrar';
+
+                              return (
+                                <div
+                                  key={item.id_cobro || idx}
+                                  className="flex items-center justify-between py-1 px-2 rounded-lg bg-slate-50/70"
+                                >
+                                  <span className="font-semibold text-slate-700 flex items-center gap-1.5">
+                                    {esRecibo ? (
+                                      <CheckCircle2 size={13} className="text-emerald-600 shrink-0" />
+                                    ) : esPagado ? (
+                                      <CheckCircle2 size={13} className="text-amber-500 shrink-0" />
+                                    ) : esMora ? (
+                                      <AlertTriangle size={13} className="text-red-500 shrink-0" />
+                                    ) : (
+                                      <Clock size={13} className="text-blue-500 shrink-0" />
+                                    )}
+                                    {item.nombre}
                                   </span>
-                                  <span className="font-extrabold text-slate-900">
-                                    {item.monto.toFixed(2)} {ev.moneda}
-                                  </span>
+                                  <div className="flex items-center gap-2">
+                                    <span className="text-[10px] font-bold uppercase text-slate-400">
+                                      {etiquetaItem}
+                                    </span>
+                                    <span className="font-extrabold text-slate-900">
+                                      {item.monto.toFixed(2)} {ev.moneda}
+                                    </span>
+                                  </div>
                                 </div>
-                              </div>
-                            ))}
+                              );
+                            })}
                           </div>
 
                           {/* Total del contrato y acceso directo a Cobros */}

@@ -15,11 +15,18 @@ import {
   UserPlus,
   Receipt,
   FileText,
-  Wrench
+  FileSpreadsheet,
+  Wrench,
+  Calendar,
+  TrendingUp,
+  Scale,
+  AlertTriangle,
+  PieChart
 } from 'lucide-react';
 
 // Importación de submódulos
 import { CalendarioCobrosInicio } from './components/cobros/CalendarioCobrosInicio';
+import { ModuloReportesPropietario } from './components/reportes/ModuloReportesPropietario';
 import { NuevoEdificio } from './components/edificios/NuevoEdificio';
 import { ListadoEdificios } from './components/edificios/ListadoEdificios';
 import { NuevoDepartamento } from './components/departamentos/NuevoDepartamento';
@@ -56,6 +63,8 @@ export function Dashboard({ setIsAuthenticated }) {
 
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
   const [activeMenu, setActiveMenu] = useState(esConserje ? 'Lista de Refacciones' : 'Inicio');
+  // Tabs dentro de Inicio: 'CALENDARIO' (todos) | 'PLANILLA' | 'INGRESOS' | 'BALANCE' | 'MORA' | 'OCUPACION' (solo rol 1)
+  const [tabInicio, setTabInicio] = useState('CALENDARIO');
 
   // Control de acordeones
   const [isEdificiosOpen, setIsEdificiosOpen] = useState(false);
@@ -392,13 +401,17 @@ export function Dashboard({ setIsAuthenticated }) {
         {/* CONTENIDO PRINCIPAL */}
         <main className="flex-1 overflow-y-auto p-6 md:p-8 bg-slate-50">
           
-          {/* INICIO CON CALENDARIO MENSUAL DE COBROS */}
+          {/* INICIO: CALENDARIO + REPORTES (EXCLUSIVO PROPIETARIO ROL 1) */}
           {activeMenu === 'Inicio' && !esConserje && (
             <div className="space-y-6">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div>
                   <h2 className="text-xl font-extrabold text-slate-800">Panel General de Gestión</h2>
-                  <p className="text-sm text-slate-500">Control mensual de vencimientos, contratos activos y cobranzas.</p>
+                  <p className="text-sm text-slate-500">
+                    {esPropietario
+                      ? 'Control mensual de cobranzas, planillas de ingresos, balance de refacciones y ocupación.'
+                      : 'Control mensual de vencimientos, contratos activos y cobranzas.'}
+                  </p>
                 </div>
                 
                 <div className="flex flex-wrap gap-3">
@@ -417,12 +430,106 @@ export function Dashboard({ setIsAuthenticated }) {
                 </div>
               </div>
 
-              <CalendarioCobrosInicio
-                onIrACobros={() => {
-                  setIsCobrosOpen(true);
-                  setActiveMenu('Lista de Cobros');
-                }}
-              />
+              {/* BARRA DE TABS (Calendario para todos + Reportes solo para Propietario rol 1) */}
+              {esPropietario && (
+                <div className="flex flex-wrap gap-2 bg-slate-200/70 p-1.5 rounded-2xl w-fit border border-slate-200">
+                  <button
+                    type="button"
+                    onClick={() => setTabInicio('CALENDARIO')}
+                    className={`px-4 py-2.5 rounded-xl text-xs font-extrabold flex items-center gap-2 transition-all cursor-pointer ${
+                      tabInicio === 'CALENDARIO'
+                        ? 'bg-white text-slate-900 shadow-sm'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    <Calendar size={15} className={tabInicio === 'CALENDARIO' ? 'text-blue-600' : ''} />
+                    Calendario de Cobros
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setTabInicio('PLANILLA')}
+                    className={`px-4 py-2.5 rounded-xl text-xs font-extrabold flex items-center gap-2 transition-all cursor-pointer ${
+                      tabInicio === 'PLANILLA'
+                        ? 'bg-indigo-600 text-white shadow-sm'
+                        : 'text-slate-600 hover:text-indigo-700'
+                    }`}
+                  >
+                    <FileSpreadsheet size={15} />
+                    Planilla de Ingresos
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setTabInicio('INGRESOS')}
+                    className={`px-4 py-2.5 rounded-xl text-xs font-extrabold flex items-center gap-2 transition-all cursor-pointer ${
+                      tabInicio === 'INGRESOS'
+                        ? 'bg-blue-600 text-white shadow-sm'
+                        : 'text-slate-600 hover:text-blue-700'
+                    }`}
+                  >
+                    <TrendingUp size={15} />
+                    Ingresos y Recaudación
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setTabInicio('BALANCE')}
+                    className={`px-4 py-2.5 rounded-xl text-xs font-extrabold flex items-center gap-2 transition-all cursor-pointer ${
+                      tabInicio === 'BALANCE'
+                        ? 'bg-emerald-600 text-white shadow-sm'
+                        : 'text-slate-600 hover:text-emerald-700'
+                    }`}
+                  >
+                    <Scale size={15} />
+                    Balance (Ingresos vs Refacciones)
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setTabInicio('MORA')}
+                    className={`px-4 py-2.5 rounded-xl text-xs font-extrabold flex items-center gap-2 transition-all cursor-pointer ${
+                      tabInicio === 'MORA'
+                        ? 'bg-red-600 text-white shadow-sm'
+                        : 'text-slate-600 hover:text-red-700'
+                    }`}
+                  >
+                    <AlertTriangle size={15} />
+                    Cartera en Mora
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setTabInicio('OCUPACION')}
+                    className={`px-4 py-2.5 rounded-xl text-xs font-extrabold flex items-center gap-2 transition-all cursor-pointer ${
+                      tabInicio === 'OCUPACION'
+                        ? 'bg-slate-900 text-white shadow-sm'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    <PieChart size={15} />
+                    Ocupación y Garantías
+                  </button>
+                </div>
+              )}
+
+              {/* CONTENIDO SEGÚN TAB ACTIVA */}
+              {(!esPropietario || tabInicio === 'CALENDARIO') ? (
+                <CalendarioCobrosInicio
+                  onIrACobros={() => {
+                    setIsCobrosOpen(true);
+                    setActiveMenu('Lista de Cobros');
+                  }}
+                />
+              ) : (
+                <ModuloReportesPropietario
+                  tipoReporte={tabInicio}
+                  onIrACobros={() => {
+                    setIsCobrosOpen(true);
+                    setActiveMenu('Lista de Cobros');
+                  }}
+                />
+              )}
             </div>
           )}
 
