@@ -36,6 +36,12 @@ import { listarDepartamentos } from '../../services/departamentoService';
 import { listarEdificios } from '../../services/edificioService';
 import { generarCodigoDepartamento } from '../utils/codigoDepartamento';
 
+const OPCIONES_OBSERVACIONES_TITULAR = [
+  { key: 'Moto', placeholder: 'Ej. MOTO #10, Placa 1234ABC...' },
+  { key: 'Mascotas', placeholder: 'Ej. 1 perro pequeño, 1 gato...' },
+  { key: 'Bicicleta', placeholder: 'Ej. Bicicleta montañera #2...' },
+];
+
 // Ordenamiento de conceptos financieros por prioridad comercial
 const getPrioridadConcepto = (nombre = '') => {
   const n = nombre.toUpperCase();
@@ -100,7 +106,7 @@ export function NuevoContrato({ onClose, onSave }) {
     texto_limite_pago: 'Del 17 al 20 de cada mes',
   });
 
-  // Datos del inquilino titular
+  // Datos del inquilino titular (observaciones: { [key]: { activo: boolean, detalle: string } })
   const [inquilinoData, setInquilinoData] = useState({
     id_usuario: '',
     nombre: '',
@@ -110,6 +116,7 @@ export function NuevoContrato({ onClose, onSave }) {
     nacionalidad: 'Boliviana',
     telefono: '',
     email: '',
+    observaciones: {},
   });
 
   // Censo de habitantes adicionales
@@ -136,6 +143,22 @@ export function NuevoContrato({ onClose, onSave }) {
   const totalPersonasHabitantes = useMemo(() => {
     return 1 + habitantes.length;
   }, [habitantes]);
+
+  // Formateo consolidado de las observaciones del titular (ej. "Moto: MOTO #10, Mascotas")
+  const observacionesTitularFormateadas = useMemo(() => {
+    const obsObj = inquilinoData.observaciones || {};
+    const partes = [];
+
+    OPCIONES_OBSERVACIONES_TITULAR.forEach(({ key }) => {
+      const item = obsObj[key];
+      if (item?.activo) {
+        const detalle = (item.detalle || '').trim();
+        partes.push(detalle ? `${key}: ${detalle}` : key);
+      }
+    });
+
+    return partes.join(', ');
+  }, [inquilinoData.observaciones]);
 
   useEffect(() => {
     cargarCatalogos();
@@ -259,6 +282,38 @@ export function NuevoContrato({ onClose, onSave }) {
     }));
   };
 
+  // Toggle de checkbox de observacion del titular
+  const handleToggleObservacionTitular = (key) => {
+    setInquilinoData(prev => {
+      const actuales = prev.observaciones || {};
+      const yaActivo = Boolean(actuales[key]?.activo);
+      return {
+        ...prev,
+        observaciones: {
+          ...actuales,
+          [key]: {
+            activo: !yaActivo,
+            detalle: !yaActivo ? (actuales[key]?.detalle || '') : '',
+          },
+        },
+      };
+    });
+  };
+
+  // Actualiza el detalle escrito de una observacion marcada del titular
+  const handleDetalleObservacionTitular = (key, texto) => {
+    setInquilinoData(prev => ({
+      ...prev,
+      observaciones: {
+        ...(prev.observaciones || {}),
+        [key]: {
+          activo: true,
+          detalle: texto,
+        },
+      },
+    }));
+  };
+
   const handleConceptoToggle = (concepto) => {
     const id = concepto.id_concepto || concepto.id;
     const n = (concepto.nombre || '').toUpperCase();
@@ -361,7 +416,8 @@ export function NuevoContrato({ onClose, onSave }) {
         : null;
 
       if (encontrado) {
-        setInquilinoData({
+        setInquilinoData(prev => ({
+          ...prev,
           id_usuario: encontrado.id_usuario || encontrado.id,
           nombre: encontrado.nombre || '',
           primer_apellido: encontrado.primer_apellido || '',
@@ -370,7 +426,7 @@ export function NuevoContrato({ onClose, onSave }) {
           nacionalidad: encontrado.nacionalidad || 'Boliviana',
           telefono: encontrado.telefono || '',
           email: encontrado.email || '',
-        });
+        }));
         toast.success(`Inquilino encontrado: ${encontrado.nombre} ${encontrado.primer_apellido}`);
       } else {
         toast('No existe registro previo. Completa los datos para crearlo automaticamente.');
@@ -473,6 +529,11 @@ export function NuevoContrato({ onClose, onSave }) {
     doc.text(`Tipo de Contrato: ${formData.tipo_contrato} • Llaves Entregadas: ${formData.numero_llaves || 1} juego(s)`, 25, 71);
     
     let yPos = 78;
+    if (observacionesTitularFormateadas) {
+      doc.text(`Observaciones del Titular: ${observacionesTitularFormateadas}`, 25, yPos, { maxWidth: 160 });
+      yPos += 7;
+    }
+
     doc.text(`Total Habitantes Autorizados: ${totalPersonasHabitantes} personas (${inquilinoData.nombre} + ${habitantes.length} dependientes)`, 25, yPos);
 
     if (habitantes.length > 0) {
@@ -573,7 +634,7 @@ export function NuevoContrato({ onClose, onSave }) {
           telefono: inquilinoData.telefono?.trim() || null,
           email: inquilinoData.email?.trim() || `inquilino_${inquilinoData.ci_nit}@residencial.com`,
           password: passwordBase,
-          rol: 4, // 4 = Inquilino (también compatible con rol 3 heredado en el listado)
+          rol: 4, // 4 = Inquilino (tambien compatible con rol 3 heredado en el listado)
           estado: 'ACTIVO',
         });
 
@@ -592,7 +653,7 @@ export function NuevoContrato({ onClose, onSave }) {
           nacionalidad: inquilinoData.nacionalidad?.trim() || 'Boliviana',
           parentesco: 'Titular',
           telefono: inquilinoData.telefono?.trim() || null,
-          observaciones: null,
+          observaciones: observacionesTitularFormateadas || null,
           es_titular: 'SI',
         });
       }
@@ -806,7 +867,7 @@ export function NuevoContrato({ onClose, onSave }) {
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-4 gap-4 mb-4">
             <div>
               <label className="block text-xs font-bold text-slate-600 mb-1">Segundo Apellido</label>
               <input
@@ -853,6 +914,50 @@ export function NuevoContrato({ onClose, onSave }) {
                 onChange={(e) => setInquilinoData({ ...inquilinoData, email: e.target.value })}
                 className="w-full py-2.5 px-3 border border-slate-300 rounded-xl text-sm bg-white outline-none focus:border-blue-600"
               />
+            </div>
+          </div>
+
+          {/* Observaciones del titular con checkboxes y campo de detalle por opcion marcada */}
+          <div className="pt-3 border-t border-slate-200/80">
+            <label className="block text-xs font-bold text-slate-600 mb-2">
+              Observaciones del Titular (Marca las opciones que correspondan y anota el detalle)
+            </label>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              {OPCIONES_OBSERVACIONES_TITULAR.map(({ key, placeholder }) => {
+                const obsItem = inquilinoData.observaciones?.[key] || { activo: false, detalle: '' };
+                const marcado = Boolean(obsItem.activo);
+
+                return (
+                  <div
+                    key={key}
+                    className={`p-3 rounded-xl border transition-all ${
+                      marcado
+                        ? 'bg-blue-50/80 border-blue-500 shadow-sm'
+                        : 'bg-white border-slate-300 hover:bg-slate-50'
+                    }`}
+                  >
+                    <label className="flex items-center gap-2 text-xs font-bold cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={marcado}
+                        onChange={() => handleToggleObservacionTitular(key)}
+                        className="w-4 h-4 accent-blue-600 rounded cursor-pointer"
+                      />
+                      <span className={marcado ? 'text-blue-900' : 'text-slate-700'}>{key}</span>
+                    </label>
+
+                    {marcado && (
+                      <input
+                        type="text"
+                        placeholder={placeholder}
+                        value={obsItem.detalle}
+                        onChange={(e) => handleDetalleObservacionTitular(key, e.target.value)}
+                        className="mt-2 w-full py-1.5 px-2.5 bg-white border border-blue-300 rounded-lg text-xs font-semibold text-slate-800 outline-none focus:border-blue-600"
+                      />
+                    )}
+                  </div>
+                );
+              })}
             </div>
           </div>
         </div>
