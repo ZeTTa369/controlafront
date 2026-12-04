@@ -33,7 +33,7 @@ export async function crearContrato(data) {
 // Actualizar datos de un contrato existente (fechas, montos, estado)
 export async function actualizarContrato(id, data) {
   const res = await fetch(`${BASE_URL}/contratos/${id}`, {
-    method: 'PATCH',
+    method: "PATCH",
     headers: getAuthHeaders(),
     body: JSON.stringify(data),
   });
@@ -107,8 +107,10 @@ export async function subirDocumentosContrato(idContrato, itemsDocumentos) {
 
   formData.append("nombres", JSON.stringify(nombres));
 
-  const headers = getAuthHeaders();
-  delete headers["Content-Type"];
+  // Para FormData nunca debe enviarse Content-Type manual; el navegador genera el boundary
+  const baseHeaders = getAuthHeaders();
+  const authHeader = baseHeaders.Authorization || baseHeaders.authorization;
+  const headers = authHeader ? { Authorization: authHeader } : {};
 
   const res = await fetch(`${API_URL}/${idContrato}/documentos`, {
     method: "POST",
@@ -120,11 +122,16 @@ export async function subirDocumentosContrato(idContrato, itemsDocumentos) {
 
 // Obtener documentos activos vinculados a un contrato
 export async function obtenerDocumentosContrato(idContrato) {
-  const res = await fetch(`${BASE_URL}/contratos/${idContrato}/documentos`, {
-    method: 'GET',
+  const res = await fetch(`${API_URL}/${idContrato}/documentos`, {
+    method: "GET",
     headers: getAuthHeaders(),
   });
-  return handleResponse(res);
+  const data = await handleResponse(res);
+
+  if (Array.isArray(data)) return data;
+  if (Array.isArray(data?.documentos)) return data.documentos;
+  if (Array.isArray(data?.data)) return data.data;
+  return [];
 }
 
 // Eliminar logicamente un documento de contrato

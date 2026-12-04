@@ -1,5 +1,5 @@
-import { useState, useEffect } from 'react';
-import { UserPlus, Edit2, X, CheckCircle2, Globe, Loader2, ClipboardList } from 'lucide-react';
+import { useState, useEffect, useMemo } from 'react';
+import { UserPlus, Edit2, X, CheckCircle2, Globe, Loader2 } from 'lucide-react';
 import toast from 'react-hot-toast';
 
 const PARENTESCOS_ESTANDAR = [
@@ -14,14 +14,42 @@ const PARENTESCOS_ESTANDAR = [
   'Companero(a) de Cuarto',
 ];
 
-const OPCIONES_OBSERVACION = [
-  { value: '', label: 'Sin observaciones' },
-  { value: '1 MOTO', label: 'Moto (Especificar modelo/color/#)' },
-  { value: '1 AUTO / VEHICULO', label: 'Auto / Vehículo (Especificar placa/color)' },
-  { value: '1 MASCOTA', label: 'Mascota autorizada' },
-  { value: 'MENOR DE EDAD', label: 'Menor de edad' },
-  { value: 'OTRO', label: 'Otra observación manual' },
+const OPCIONES_OBSERVACIONES_HABITANTE = [
+  { key: 'Moto', placeholder: 'Ej. MOTO #10, Placa 1234ABC...' },
+  { key: 'Mascotas', placeholder: 'Ej. 1 perro pequeño, 1 gato...' },
+  { key: 'Bicicleta', placeholder: 'Ej. Bicicleta montañera #2...' },
 ];
+
+// Parsea el texto guardado en BD (ej. "Moto: MOTO #10, Mascotas") al estado de checkboxes
+const parsearObservacionesTexto = (texto = '') => {
+  const estado = {};
+  if (!texto || !texto.trim()) return estado;
+
+  const partes = texto.split(',').map((p) => p.trim()).filter(Boolean);
+  const extras = [];
+
+  partes.forEach((parte) => {
+    const match = OPCIONES_OBSERVACIONES_HABITANTE.find(
+      (op) =>
+        parte.toLowerCase() === op.key.toLowerCase() ||
+        parte.toLowerCase().startsWith(`${op.key.toLowerCase()}:`)
+    );
+
+    if (match) {
+      const idxDosPuntos = parte.indexOf(':');
+      const detalle = idxDosPuntos !== -1 ? parte.slice(idxDosPuntos + 1).trim() : '';
+      estado[match.key] = { activo: true, detalle };
+    } else {
+      extras.push(parte);
+    }
+  });
+
+  if (extras.length > 0) {
+    estado._extra = extras.join(', ');
+  }
+
+  return estado;
+};
 
 export function ModalNuevoHabitante({
   isOpen,
@@ -42,9 +70,8 @@ export function ModalNuevoHabitante({
   const [telefono, setTelefono] = useState('');
   const [esTitular, setEsTitular] = useState('NO');
 
-  // Observaciones
-  const [tipoObservacion, setTipoObservacion] = useState('');
-  const [detalleObservacion, setDetalleObservacion] = useState('');
+  // Observaciones mediante checkboxes + detalle individual
+  const [observaciones, setObservaciones] = useState({});
 
   useEffect(() => {
     if (!isOpen) return;
@@ -67,14 +94,7 @@ export function ModalNuevoHabitante({
         setParentescoOtro(par);
       }
 
-      const obsActual = (habitanteInicial.observaciones || '').trim();
-      if (!obsActual) {
-        setTipoObservacion('');
-        setDetalleObservacion('');
-      } else {
-        setTipoObservacion('OTRO');
-        setDetalleObservacion(obsActual);
-      }
+      setObservaciones(parsearObservacionesTexto(habitanteInicial.observaciones || ''));
     } else {
       setNombres('');
       setPrimerApellido('');
@@ -85,22 +105,51 @@ export function ModalNuevoHabitante({
       setParentescoSeleccion('Hijo(a)');
       setParentescoOtro('');
       setEsTitular('NO');
-      setTipoObservacion('');
-      setDetalleObservacion('');
+      setObservaciones({});
     }
   }, [isOpen, habitanteInicial]);
 
+  const observacionesFormateadas = useMemo(() => {
+    const partes = [];
+
+    OPCIONES_OBSERVACIONES_HABITANTE.forEach(({ key }) => {
+      const item = observaciones[key];
+      if (item?.activo) {
+        const detalle = (item.detalle || '').trim();
+        partes.push(detalle ? `${key}: ${detalle}` : key);
+      }
+    });
+
+    if (observaciones._extra) {
+      partes.push(observaciones._extra);
+    }
+
+    return partes.join(', ');
+  }, [observaciones]);
+
   if (!isOpen) return null;
 
-  const handleSeleccionObservacion = (val) => {
-    setTipoObservacion(val);
-    if (!val) {
-      setDetalleObservacion('');
-    } else if (val !== 'OTRO') {
-      setDetalleObservacion(val);
-    } else {
-      setDetalleObservacion('');
-    }
+  const handleToggleObservacion = (key) => {
+    setObservaciones((prev) => {
+      const yaActivo = Boolean(prev[key]?.activo);
+      return {
+        ...prev,
+        [key]: {
+          activo: !yaActivo,
+          detalle: !yaActivo ? (prev[key]?.detalle || '') : '',
+        },
+      };
+    });
+  };
+
+  const handleDetalleObservacion = (key, texto) => {
+    setObservaciones((prev) => ({
+      ...prev,
+      [key]: {
+        activo: true,
+        detalle: texto,
+      },
+    }));
   };
 
   const handleSubmit = async (e) => {
@@ -121,8 +170,6 @@ export function ModalNuevoHabitante({
         ? parentescoOtro.trim()
         : parentescoSeleccion;
 
-    const observacionFinal = tipoObservacion ? detalleObservacion.trim() : '';
-
     const payload = {
       id_temp: habitanteInicial?.id_temp || Date.now(),
       ...(habitanteInicial?.id_habitante
@@ -135,7 +182,7 @@ export function ModalNuevoHabitante({
       nacionalidad: nacionalidad.trim() || 'Boliviana',
       parentesco: parentescoFinal,
       telefono: telefono.trim(),
-      observaciones: observacionFinal,
+      observaciones: observacionesFormateadas,
       es_titular: parentescoFinal === 'Titular' ? 'SI' : esTitular,
     };
 
@@ -153,8 +200,7 @@ export function ModalNuevoHabitante({
       setParentescoSeleccion('Hijo(a)');
       setParentescoOtro('');
       setEsTitular('NO');
-      setTipoObservacion('');
-      setDetalleObservacion('');
+      setObservaciones({});
     }
 
     onClose();
@@ -323,42 +369,48 @@ export function ModalNuevoHabitante({
             )}
           </div>
 
-          {/* Observaciones con opciones rapidas + texto editable */}
-          <div className="space-y-2.5 pt-1">
-            <div>
-              <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-                Observaciones (Vehículo, Moto, Mascota, etc.)
-              </label>
-              <div className="relative flex items-center">
-                <ClipboardList size={15} className="absolute left-3.5 text-slate-400 pointer-events-none" />
-                <select
-                  value={tipoObservacion}
-                  onChange={(e) => handleSeleccionObservacion(e.target.value)}
-                  className="w-full bg-slate-50 border border-slate-200 rounded-xl pl-9 pr-3.5 py-2.5 text-sm font-bold text-slate-800 outline-none focus:border-blue-600 focus:bg-white transition-all appearance-none cursor-pointer"
-                >
-                  {OPCIONES_OBSERVACION.map((op) => (
-                    <option key={op.value} value={op.value}>
-                      {op.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
+          {/* Observaciones mediante checkboxes + campo de detalle por opcion marcada */}
+          <div className="pt-2 border-t border-slate-100">
+            <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">
+              Observaciones (Marca y anota el detalle)
+            </label>
+            <div className="space-y-2.5">
+              {OPCIONES_OBSERVACIONES_HABITANTE.map(({ key, placeholder }) => {
+                const obsItem = observaciones[key] || { activo: false, detalle: '' };
+                const marcado = Boolean(obsItem.activo);
 
-            {tipoObservacion && (
-              <div className="p-3 bg-amber-50/70 border border-amber-200 rounded-xl animate-fade-in">
-                <label className="block text-xs font-extrabold text-amber-900 mb-1">
-                  Detalle de Observación
-                </label>
-                <input
-                  type="text"
-                  placeholder="Ej. 1 MOTO PEGASUS VERDE #3"
-                  value={detalleObservacion}
-                  onChange={(e) => setDetalleObservacion(e.target.value)}
-                  className="w-full bg-white border border-amber-300 rounded-lg px-3 py-2 text-sm font-semibold text-slate-800 outline-none focus:border-amber-600 uppercase"
-                />
-              </div>
-            )}
+                return (
+                  <div
+                    key={key}
+                    className={`p-3 rounded-xl border transition-all ${
+                      marcado
+                        ? 'bg-blue-50/80 border-blue-500 shadow-sm'
+                        : 'bg-slate-50 border-slate-200 hover:bg-white'
+                    }`}
+                  >
+                    <label className="flex items-center gap-2.5 text-xs font-bold cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={marcado}
+                        onChange={() => handleToggleObservacion(key)}
+                        className="w-4 h-4 accent-blue-600 rounded cursor-pointer"
+                      />
+                      <span className={marcado ? 'text-blue-900' : 'text-slate-700'}>{key}</span>
+                    </label>
+
+                    {marcado && (
+                      <input
+                        type="text"
+                        placeholder={placeholder}
+                        value={obsItem.detalle}
+                        onChange={(e) => handleDetalleObservacion(key, e.target.value)}
+                        className="mt-2 w-full py-2 px-3 bg-white border border-blue-300 rounded-lg text-xs font-semibold text-slate-800 outline-none focus:border-blue-600"
+                      />
+                    )}
+                  </div>
+                );
+              })}
+            </div>
           </div>
 
           <div className="flex items-center justify-end gap-3 pt-4 border-t border-slate-100">

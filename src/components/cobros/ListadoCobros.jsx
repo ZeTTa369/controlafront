@@ -326,7 +326,7 @@ export function ListadoCobros() {
     return tarjetasContratos.find(c => Number(c.idContrato) === Number(contratoActivoId)) || null;
   }, [contratoActivoId, tarjetasContratos]);
 
-  // Agrupacion cronologica por periodo de mes y anio
+  // Agrupacion por periodo: calcula correlativo anual y prioriza meses por cobrar arriba y pagados abajo
   const gruposMensualesContrato = useMemo(() => {
     if (!contratoActivoId) return [];
     const cobrosDelContrato = cobros.filter(c => Number(c.id_contrato) === Number(contratoActivoId));
@@ -372,7 +372,8 @@ export function ListadoCobros() {
       grupos[clave].totalSaldo += saldo;
     });
 
-    return Object.values(grupos)
+    // 1. Orden cronologico ascendente primero para asignar el correlativo anual exacto (0001, 0002...)
+    const listaCronologica = Object.values(grupos)
       .map(g => ({
         ...g,
         estaCompletamentePagado: g.items.length > 0 && 
@@ -380,6 +381,28 @@ export function ListadoCobros() {
           g.totalSaldo === 0,
       }))
       .sort((a, b) => a.clave.localeCompare(b.clave));
+
+    const contadorPorAnio = {};
+    const conCorrelativo = listaCronologica.map(g => {
+      contadorPorAnio[g.anio] = (contadorPorAnio[g.anio] || 0) + 1;
+      return {
+        ...g,
+        correlativoAnual: contadorPorAnio[g.anio],
+      };
+    });
+
+    // 2. Orden visual para el modal:
+    //    - Primero los pendientes por cobrar (el mas proximo/reciente por cobrar arriba)
+    //    - Abajo los ya pagados (el ultimo pagado arriba de la seccion pagados)
+    return conCorrelativo.sort((a, b) => {
+      if (a.estaCompletamentePagado !== b.estaCompletamentePagado) {
+        return a.estaCompletamentePagado ? 1 : -1;
+      }
+      if (!a.estaCompletamentePagado) {
+        return a.clave.localeCompare(b.clave);
+      }
+      return b.clave.localeCompare(a.clave);
+    });
   }, [contratoActivoId, cobros]);
 
   // Abrir modal de WhatsApp

@@ -172,14 +172,15 @@ export async function generarReciboImagen({
   fechaEmision,
   conceptosMap = {},
 }) {
-  const anioFechaManual = fechaEmision
-    ? Number(String(fechaEmision).split("-")[0])
-    : null;
-  const anioPeriodo =
-    anioFechaManual || grupo.anio || grupo.items?.[0]?.periodo_anio || 2026;
-  const mesNumero = grupo.mes || grupo.items?.[0]?.periodo_mes || 1;
+  // 1. Anio y mes reales del periodo del cobro (ej. Febrero 2027 -> anioPeriodo = 2027)
+  const anioPeriodo = Number(
+    grupo.anio ||
+      grupo.items?.[0]?.periodo_anio ||
+      (fechaEmision ? String(fechaEmision).split("-")[0] : 2026)
+  );
+  const mesNumero = Number(grupo.mes || grupo.items?.[0]?.periodo_mes || 1);
 
-  // Codigo de unidad + correlativo por edificio y anio
+  // 2. Codigo de unidad + correlativo anual por contrato/unidad (se reinicia en 0001 cada anio)
   const codigoUnidad =
     contrato.codigoUnidad ||
     generarCodigoDepartamento({
@@ -189,15 +190,13 @@ export async function generarReciboImagen({
       bloque: contrato.deptoBloque || "",
     });
 
-  const reciboGuardado =
-    grupo.numeroRecibo ||
-    grupo.items?.find((it) => it.numero_recibo)?.numero_recibo;
+  const correlativo =
+    grupo.correlativoAnual ||
+    grupo.idRecibo ||
+    grupo.items?.[0]?.id_cobro ||
+    1;
 
-  const idRaw =
-    grupo.idRecibo || grupo.items?.[0]?.id_cobro || contrato.idContrato || 1;
-
-  const nroRecibo =
-    reciboGuardado || `${codigoUnidad}${String(idRaw).padStart(4, "0")}`;
+  const nroRecibo = `${codigoUnidad}${String(correlativo).padStart(4, "0")}`;
 
   const montoTotal = Number(grupo.totalMonto ?? 0);
   const montoFormateado = `Bs. ${montoTotal.toLocaleString("es-BO", {
